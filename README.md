@@ -31,6 +31,45 @@ npm run dev
 
 The development server runs at `http://localhost:8888`.
 
+### Open the library on your phone
+
+The app runs on your PC, and your phone connects to it over the same Wi-Fi.
+Add this to `.env.local` (keep any existing entries):
+
+```env
+VIDEOS_DIRECTORY='D:\xmeta-data\UXU'
+```
+
+Start the app so it listens for connections from your local network:
+
+```sh
+npm run dev -- --host 0.0.0.0
+```
+
+On Windows, run `ipconfig` and note your PC's IPv4 address under the active
+Wi-Fi adapter. On your phone, connected to the same Wi-Fi, open
+`http://<PC-IPv4-address>:8888` (for example, `http://192.168.1.25:8888`).
+If Windows Firewall asks, allow Node.js on **Private networks** only.
+
+`VIDEOS_DIRECTORY` sets the default folder and is always approved. The server
+accepts switches only to folders explicitly listed in
+`VIDEOS_ALLOWED_DIRECTORIES`. Only use this on a trusted private network; do
+not forward port 8888 on your router or expose the development server to the
+internet.
+
+To make other folders selectable in the app, add them to
+`VIDEOS_ALLOWED_DIRECTORIES` in `.env.local`, separated by semicolons on
+Windows. The current `VIDEOS_DIRECTORY` is already approved automatically.
+For example:
+
+```env
+VIDEOS_ALLOWED_DIRECTORIES='D:\Movies;E:\Films'
+```
+
+Restart the server after changing this list. After that, choose any approved
+folder from **Settings → Video folder → Load folder** on your phone or PC.
+Unlisted paths are rejected by the server.
+
 ### English subtitles
 
 The player generates timestamped English subtitles from Japanese audio in

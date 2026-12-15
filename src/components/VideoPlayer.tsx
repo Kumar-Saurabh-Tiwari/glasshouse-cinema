@@ -11,6 +11,7 @@ import {
   Gauge,
   Loader2,
   Maximize,
+  MoreHorizontal,
   Minus,
   Minimize,
   Pause,
@@ -29,6 +30,17 @@ import {
 } from "lucide-react";
 import { readWatchHistory, saveWatchProgress } from "@/lib/watch-history";
 import { WebSRUpscaler } from "@/components/WebSRUpscaler";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 const SUBTITLE_CHUNK_SECONDS = 60;
@@ -130,6 +142,7 @@ export function VideoPlayer({ src, fileName, title, poster, autoPlay = true }: V
   const [fullscreen, setFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [scrubbing, setScrubbing] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [upscaled, setUpscaled] = useState(false);
   const [hdr, setHdr] = useState(false);
   const [upscaleScale, setUpscaleScale] = useState<1 | 2>(2);
@@ -192,16 +205,7 @@ export function VideoPlayer({ src, fileName, title, poster, autoPlay = true }: V
       speed,
     };
     localStorage.setItem(PLAYER_SETTINGS_KEY, JSON.stringify(settings));
-  }, [
-    upscaled,
-    hdr,
-    upscaleScale,
-    subtitlesEnabled,
-    subtitleSize,
-    volume,
-    muted,
-    speed,
-  ]);
+  }, [upscaled, hdr, upscaleScale, subtitlesEnabled, subtitleSize, volume, muted, speed]);
 
   /* Wire media element events to React state. */
   useEffect(() => {
@@ -428,7 +432,7 @@ export function VideoPlayer({ src, fileName, title, poster, autoPlay = true }: V
 
   const progressPct = duration > 0 ? (current / duration) * 100 : 0;
   const bufferedPct = duration > 0 ? (bufferedEnd / duration) * 100 : 0;
-  const shownControls = controlsVisible || !playing || scrubbing;
+  const shownControls = controlsVisible || !playing || scrubbing || mobileMenuOpen;
   const effectiveVolume = muted ? 0 : volume;
   const subtitleSizeClass =
     subtitleSize < 1
@@ -571,11 +575,7 @@ export function VideoPlayer({ src, fileName, title, poster, autoPlay = true }: V
         className={`relative z-0 h-full w-full object-contain transition-[filter,opacity] duration-300 ${upscalerReady ? "opacity-0" : ""} ${subtitleSizeClass}`}
         style={{
           filter:
-            [
-              hdr
-                ? "brightness(1.06) contrast(1.12) saturate(1.18)"
-                : "",
-            ]
+            [hdr ? "brightness(1.06) contrast(1.12) saturate(1.18)" : ""]
               .filter(Boolean)
               .join(" ") || undefined,
           willChange: upscaled || hdr ? "filter, opacity" : undefined,
@@ -718,8 +718,25 @@ export function VideoPlayer({ src, fileName, title, poster, autoPlay = true }: V
                 />
               </div>
 
+              <input
+                ref={uploadRef}
+                type="file"
+                accept="video/*"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  setLocalVideoUrl((currentUrl) => {
+                    if (currentUrl) URL.revokeObjectURL(currentUrl);
+                    return URL.createObjectURL(file);
+                  });
+                  setError(null);
+                  event.target.value = "";
+                }}
+              />
+
               {/* Buttons row */}
-              <div className="flex items-center gap-1 text-foreground sm:gap-1.5">
+              <div className="hidden items-center gap-1 text-foreground sm:flex sm:gap-1.5">
                 <ControlButton label={playing ? "Pause" : "Play"} onClick={togglePlay}>
                   {playing ? (
                     <Pause className="h-5 w-5 fill-current" />
@@ -730,22 +747,6 @@ export function VideoPlayer({ src, fileName, title, poster, autoPlay = true }: V
                 <ControlButton label="Upload video" onClick={() => uploadRef.current?.click()}>
                   <Upload className="h-5 w-5" />
                 </ControlButton>
-                <input
-                  ref={uploadRef}
-                  type="file"
-                  accept="video/*"
-                  className="hidden"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (!file) return;
-                    setLocalVideoUrl((currentUrl) => {
-                      if (currentUrl) URL.revokeObjectURL(currentUrl);
-                      return URL.createObjectURL(file);
-                    });
-                    setError(null);
-                    event.target.value = "";
-                  }}
-                />
 
                 <ControlButton label="Back 10 seconds" onClick={() => seekBy(-10)}>
                   <RotateCcw className="h-5 w-5" />
@@ -919,6 +920,167 @@ export function VideoPlayer({ src, fileName, title, poster, autoPlay = true }: V
                   {fullscreen ? <Minimize className="h-5 w-5" /> : <Maximize className="h-5 w-5" />}
                 </ControlButton>
               </div>
+
+              <div className="flex items-center gap-2 text-foreground sm:hidden">
+                <ControlButton label={playing ? "Pause" : "Play"} onClick={togglePlay} touchTarget>
+                  {playing ? (
+                    <Pause className="h-5 w-5 fill-current" />
+                  ) : (
+                    <Play className="h-5 w-5 fill-current" />
+                  )}
+                </ControlButton>
+                <span className="min-w-0 flex-1 truncate text-right font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {formatTime(current)} / {formatTime(duration)}
+                </span>
+                <DropdownMenu open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="More playback options"
+                      title="More playback options"
+                      className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <MoreHorizontal className="h-6 w-6" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    side="top"
+                    align="end"
+                    sideOffset={10}
+                    className="glass-strong max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border-border/70 bg-background/95 p-2 text-foreground shadow-2xl"
+                  >
+                    <DropdownMenuLabel>Playback</DropdownMenuLabel>
+                    <DropdownMenuItem
+                      className="min-h-11"
+                      onSelect={() => uploadRef.current?.click()}
+                    >
+                      <Upload className="h-4 w-4" />
+                      Open video file
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="min-h-11" onSelect={() => seekBy(-10)}>
+                      <RotateCcw className="h-4 w-4" />
+                      Back 10 seconds
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="min-h-11" onSelect={() => seekBy(10)}>
+                      <RotateCw className="h-4 w-4" />
+                      Forward 10 seconds
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="min-h-11" onSelect={() => void toggleFullscreen()}>
+                      {fullscreen ? (
+                        <Minimize className="h-4 w-4" />
+                      ) : (
+                        <Maximize className="h-4 w-4" />
+                      )}
+                      {fullscreen ? "Exit fullscreen" : "Fullscreen"}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Volume</DropdownMenuLabel>
+                    <div className="flex items-center gap-3 px-2 py-2">
+                      <button
+                        type="button"
+                        aria-label={muted ? "Unmute" : "Mute"}
+                        onClick={toggleMute}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-accent"
+                      >
+                        {muted || volume === 0 ? (
+                          <VolumeX className="h-4 w-4" />
+                        ) : (
+                          <Volume2 className="h-4 w-4" />
+                        )}
+                      </button>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={effectiveVolume}
+                        onChange={(event) => changeVolume(Number.parseFloat(event.target.value))}
+                        aria-label="Volume"
+                        className="volume-slider min-w-0 flex-1"
+                      />
+                      <span className="w-9 text-right text-xs tabular-nums text-muted-foreground">
+                        {Math.round(effectiveVolume * 100)}%
+                      </span>
+                    </div>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Playback speed</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={String(speed)}
+                      onValueChange={(value) => applySpeed(Number(value))}
+                    >
+                      {SPEEDS.map((value) => (
+                        <DropdownMenuRadioItem
+                          key={value}
+                          value={String(value)}
+                          className="min-h-11"
+                        >
+                          {value}×
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Picture and subtitles</DropdownMenuLabel>
+                    <DropdownMenuCheckboxItem
+                      className="min-h-11"
+                      checked={hdr}
+                      onCheckedChange={(checked) => setHdr(checked === true)}
+                    >
+                      <SunMedium className="h-4 w-4" />
+                      HDR enhancement
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuCheckboxItem
+                      className="min-h-11"
+                      checked={upscaled}
+                      onCheckedChange={(checked) => setUpscaled(checked === true)}
+                    >
+                      <Scaling className="h-4 w-4" />
+                      WebSR upscaling
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuItem
+                      className="min-h-11"
+                      onSelect={() => setSubtitleSize((value) => Math.max(0.8, value - 0.1))}
+                    >
+                      <Minus className="h-4 w-4" />
+                      Decrease subtitle size
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="min-h-11"
+                      onSelect={() => setSubtitleSize((value) => Math.min(1.5, value + 0.1))}
+                    >
+                      <Plus className="h-4 w-4" />
+                      Increase subtitle size
+                    </DropdownMenuItem>
+                    <DropdownMenuCheckboxItem
+                      className="min-h-11"
+                      checked={subtitlesEnabled}
+                      disabled={subtitleLoading}
+                      onCheckedChange={() => void toggleSubtitles()}
+                    >
+                      {subtitleLoading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Subtitles className="h-4 w-4" />
+                      )}
+                      English subtitles
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Settings</DropdownMenuLabel>
+                    <div className="px-2 py-2">
+                      <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+                        WebSR scale
+                        <select
+                          value={upscaleScale}
+                          onChange={(event) => setUpscaleScale(event.target.value === "1" ? 1 : 2)}
+                          className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                        >
+                          <option value="1">1× Original</option>
+                          <option value="2">2× WebSR AI</option>
+                        </select>
+                      </label>
+                    </div>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </div>
           </motion.div>
         )}
@@ -932,12 +1094,14 @@ function ControlButton({
   onClick,
   active = false,
   wide = false,
+  touchTarget = false,
   children,
 }: {
   label: string;
   onClick: () => void;
   active?: boolean;
   wide?: boolean;
+  touchTarget?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -946,11 +1110,9 @@ function ControlButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className={`flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 transition-colors hover:bg-accent ${
-        wide ? "min-w-16" : "w-9"
-      } ${
-        active ? "text-primary" : "text-foreground"
-      }`}
+      className={`flex ${touchTarget ? "h-11 w-11" : "h-9"} shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 transition-colors hover:bg-accent ${
+        touchTarget ? "" : wide ? "min-w-16" : "w-9"
+      } ${active ? "text-primary" : "text-foreground"}`}
     >
       {children}
     </button>

@@ -5,7 +5,7 @@
  */
 import { createFileRoute } from "@tanstack/react-router";
 
-import { listVideos } from "@/server/videos";
+import { getAllowedVideosDirectories, listVideos } from "@/server/videos";
 
 export const Route = createFileRoute("/api/videos")({
   server: {
@@ -21,6 +21,7 @@ export const Route = createFileRoute("/api/videos")({
             {
               videos: [],
               sourceDir: "",
+              allowedDirectories: getAllowedVideosDirectories(),
               error: "Unexpected error while reading the videos folder.",
             },
             { status: 500 },

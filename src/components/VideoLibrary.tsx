@@ -31,8 +31,6 @@ import { readWatchHistory, removeWatchHistory, type WatchHistoryEntry } from "@/
 type LibraryView = "grid" | "cards" | "list";
 type LibraryTheme = "dark" | "light";
 const LIBRARY_SETTINGS_KEY = "lumen-library-settings";
-const PATH_HISTORY_KEY = "lumen-video-path-history";
-const MAX_PATH_HISTORY = 5;
 const PLAYER_SETTINGS_KEY = "lumen-player-settings-v2";
 
 export function VideoLibrary() {
@@ -40,7 +38,7 @@ export function VideoLibrary() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sourceDir, setSourceDir] = useState("");
   const [pathInput, setPathInput] = useState("");
-  const [pathHistory, setPathHistory] = useState<string[]>([]);
+  const [availableDirectories, setAvailableDirectories] = useState<string[]>([]);
   const [pathLoading, setPathLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -72,14 +70,6 @@ export function VideoLibrary() {
       }
       if (saved.theme === "light" || saved.theme === "dark") setTheme(saved.theme);
       if (saved.videoPath) setPathInput(saved.videoPath);
-      const savedPaths = JSON.parse(localStorage.getItem(PATH_HISTORY_KEY) ?? "[]") as unknown;
-      if (Array.isArray(savedPaths)) {
-        setPathHistory(
-          savedPaths
-            .filter((item): item is string => typeof item === "string")
-            .slice(0, MAX_PATH_HISTORY),
-        );
-      }
       const player = JSON.parse(localStorage.getItem(PLAYER_SETTINGS_KEY) ?? "{}") as {
         subtitlesEnabled?: boolean;
         upscaled?: boolean;
@@ -143,10 +133,7 @@ export function VideoLibrary() {
     }
   };
 
-  const updateDefault = (
-    key: "subtitlesEnabled" | "upscaled" | "hdr",
-    value: boolean,
-  ) => {
+  const updateDefault = (key: "subtitlesEnabled" | "upscaled" | "hdr", value: boolean) => {
     if (key === "subtitlesEnabled") setDefaultSubtitles(value);
     if (key === "upscaled") setDefaultUpscaling(value);
     if (key === "hdr") setDefaultHdr(value);
@@ -163,6 +150,8 @@ export function VideoLibrary() {
       .then((data: VideosResponse) => {
         setVideos(data.videos);
         setSourceDir(data.sourceDir);
+        setPathInput(data.sourceDir);
+        setAvailableDirectories(data.allowedDirectories);
         setLoadError(data.error);
         setPathLoading(false);
       })
@@ -174,32 +163,17 @@ export function VideoLibrary() {
 
   const savePath = (directory: string) => {
     const normalized = directory.trim();
-    const nextHistory = normalized
-      ? [normalized, ...pathHistory.filter((item) => item !== normalized)].slice(
-          0,
-          MAX_PATH_HISTORY,
-        )
-      : pathHistory;
     setPathInput(normalized);
-    setPathHistory(nextHistory);
     try {
-      localStorage.setItem(PATH_HISTORY_KEY, JSON.stringify(nextHistory));
       const current = JSON.parse(localStorage.getItem(LIBRARY_SETTINGS_KEY) ?? "{}");
-      localStorage.setItem(LIBRARY_SETTINGS_KEY, JSON.stringify({ ...current, videoPath: normalized }));
+      localStorage.setItem(
+        LIBRARY_SETTINGS_KEY,
+        JSON.stringify({ ...current, videoPath: normalized }),
+      );
     } catch {
       // The selected path remains active for this session.
     }
     loadLibrary(normalized || undefined);
-  };
-
-  const removePath = (directory: string) => {
-    const nextHistory = pathHistory.filter((item) => item !== directory);
-    setPathHistory(nextHistory);
-    try {
-      localStorage.setItem(PATH_HISTORY_KEY, JSON.stringify(nextHistory));
-    } catch {
-      // The path is removed from the current session when storage is unavailable.
-    }
   };
 
   /* Load the library once on mount. */
@@ -252,7 +226,10 @@ export function VideoLibrary() {
         case "longest":
           return (b.durationSeconds ?? -1) - (a.durationSeconds ?? -1);
         case "shortest":
-          return (a.durationSeconds ?? Number.MAX_SAFE_INTEGER) - (b.durationSeconds ?? Number.MAX_SAFE_INTEGER);
+          return (
+            (a.durationSeconds ?? Number.MAX_SAFE_INTEGER) -
+            (b.durationSeconds ?? Number.MAX_SAFE_INTEGER)
+          );
         case "title-desc":
           return b.title.localeCompare(a.title);
         default:
@@ -354,7 +331,7 @@ export function VideoLibrary() {
                     initial={{ opacity: 0, y: 8, scale: 0.96 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 8, scale: 0.96 }}
-                    className="glass-strong absolute top-12 right-0 z-40 w-72 rounded-2xl p-4 shadow-2xl"
+                    className="glass-strong fixed inset-x-4 top-24 z-40 max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-2xl p-4 shadow-2xl sm:absolute sm:inset-x-auto sm:top-12 sm:right-0 sm:max-h-[80vh] sm:w-72"
                   >
                     <p className="font-display text-sm font-semibold text-foreground">
                       Default settings
@@ -373,48 +350,33 @@ export function VideoLibrary() {
                             savePath(pathInput);
                           }}
                         >
-                          <input
-                            type="text"
-                            value={pathInput}
+                          <select
+                            value={
+                              availableDirectories.includes(pathInput)
+                                ? pathInput
+                                : (availableDirectories[0] ?? "")
+                            }
                             onChange={(event) => setPathInput(event.target.value)}
-                            placeholder="C:\\Videos"
-                            aria-label="Video folder path"
-                            className="h-9 w-full rounded-lg border border-border/60 bg-background/50 px-2.5 text-xs text-foreground outline-none focus:border-primary/60"
-                          />
+                            aria-label="Approved video folder"
+                            className="h-11 w-full rounded-lg border border-border/60 bg-background/50 px-2.5 text-xs text-foreground outline-none focus:border-primary/60"
+                          >
+                            {availableDirectories.map((directory) => (
+                              <option key={directory} value={directory}>
+                                {directory}
+                              </option>
+                            ))}
+                          </select>
                           <button
                             type="submit"
-                            disabled={pathLoading}
-                            className="w-full rounded-lg bg-primary/15 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/25 disabled:opacity-50"
+                            disabled={pathLoading || availableDirectories.length === 0}
+                            className="min-h-11 w-full rounded-lg bg-primary/15 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/25 disabled:opacity-50"
                           >
-                            {pathLoading ? "Loading folder…" : "Load folder"}
+                            {pathLoading ? "Loading folder…" : "Load selected folder"}
                           </button>
                         </form>
-                        {pathHistory.length > 0 && (
-                          <div className="mt-3 space-y-1">
-                            <p className="text-[11px] text-muted-foreground">Recent folders</p>
-                            {pathHistory.map((directory) => (
-                              <div key={directory} className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => savePath(directory)}
-                                  className="min-w-0 flex-1 truncate rounded px-2 py-1 text-left text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-                                  title={`Load ${directory}`}
-                                >
-                                  {directory}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => removePath(directory)}
-                                  aria-label={`Remove ${directory} from recent folders`}
-                                  title="Remove from recent folders"
-                                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
-                                >
-                                  <X className="h-3 w-3" />
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
+                        <p className="mt-2 text-[11px] text-muted-foreground">
+                          Add folders in VIDEOS_ALLOWED_DIRECTORIES in .env.local, then restart.
+                        </p>
                       </div>
                       <div className="border-b border-white/10 pb-3">
                         <p className="mb-2 flex items-center gap-2 text-xs font-semibold tracking-wide text-foreground uppercase">

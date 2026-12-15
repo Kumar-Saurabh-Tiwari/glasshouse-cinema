@@ -28,6 +28,8 @@ export interface VideosResponse {
   videos: VideoMeta[];
   /** Absolute folder that was scanned — shown so users can verify the config. */
   sourceDir: string;
+  /** Approved local folders the user can switch between. */
+  allowedDirectories: string[];
   /** Human-readable problem (missing folder, empty folder), or null. */
   error: string | null;
 }

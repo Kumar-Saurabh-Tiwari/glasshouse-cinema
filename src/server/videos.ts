@@ -41,17 +41,45 @@ function isFfmpegAvailable(): Promise<boolean> {
 }
 
 /**
- * The folder to scan. Configurable through VIDEOS_DIRECTORY; falls back to
- * ./videos inside the project so a fresh clone works out of the box.
+ * The default folder comes from VIDEOS_DIRECTORY. Additional approved folders
+ * can be configured through VIDEOS_ALLOWED_DIRECTORIES using the platform's
+ * path delimiter; falls back to ./videos inside the project.
  * Examples: VIDEOS_DIRECTORY=C:\Users\Saurabh\Videos\UXU (Windows)
  *           VIDEOS_DIRECTORY=/Users/saurabh/Videos (macOS)
  */
+export function getAllowedVideosDirectories(): string[] {
+  const configured = [
+    process.env["VIDEOS_DIRECTORY"],
+    ...(process.env["VIDEOS_ALLOWED_DIRECTORIES"]?.split(path.delimiter) ?? []),
+  ]
+    .map((directory) => directory?.trim())
+    .filter((directory): directory is string => Boolean(directory))
+    .map((directory) => path.resolve(directory));
+  const unique = [...new Set(configured)];
+  return unique.length > 0 ? unique : [path.join(process.cwd(), "videos")];
+}
+
+function isAllowedVideosDirectory(directory: string): boolean {
+  const resolved = path.resolve(directory);
+  return getAllowedVideosDirectories().some((allowed) =>
+    process.platform === "win32"
+      ? allowed.toLowerCase() === resolved.toLowerCase()
+      : allowed === resolved,
+  );
+}
+
 export function getVideosDirectory(override?: string): string {
-  const configured = override?.trim() || process.env["VIDEOS_DIRECTORY"];
-  if (configured && configured.trim().length > 0) {
-    return path.resolve(configured.trim());
+  const selected = override?.trim();
+  if (selected) {
+    if (!isAllowedVideosDirectory(selected)) {
+      throw new Error(`The requested videos folder isn't approved: ${selected}`);
+    }
+    return path.resolve(selected);
   }
-  return path.join(process.cwd(), "videos");
+  const configured = process.env["VIDEOS_DIRECTORY"]?.trim();
+  return configured
+    ? path.resolve(configured)
+    : (getAllowedVideosDirectories()[0] ?? path.join(process.cwd(), "videos"));
 }
 
 /** Content-Type for a video extension, for correct playback in browsers. */
@@ -80,6 +108,7 @@ export function contentTypeFor(extension: string): string {
  * Returns null when the path escapes the folder (path traversal attempt).
  */
 export function safeResolveVideoPath(fileName: string, directory?: string): string | null {
+  if (directory?.trim() && !isAllowedVideosDirectory(directory)) return null;
   const dir = getVideosDirectory(directory);
   const resolved = path.resolve(dir, fileName);
   if (resolved !== dir && !resolved.startsWith(dir + path.sep)) return null;
@@ -225,6 +254,15 @@ export async function getThumbnailPath(
  * data (error string / skipped entry) so the UI can show a friendly state.
  */
 export async function listVideos(directory?: string): Promise<VideosResponse> {
+  const allowedDirectories = getAllowedVideosDirectories();
+  if (directory?.trim() && !isAllowedVideosDirectory(directory)) {
+    return {
+      videos: [],
+      sourceDir: getVideosDirectory(),
+      allowedDirectories,
+      error: "That folder isn't approved. Add it to VIDEOS_ALLOWED_DIRECTORIES and restart.",
+    };
+  }
   const dir = getVideosDirectory(directory);
   const thumbnailsAvailable = await isFfmpegAvailable();
 
@@ -237,7 +275,7 @@ export async function listVideos(directory?: string): Promise<VideosResponse> {
       code === "ENOENT"
         ? `The configured videos folder doesn't exist: ${dir}`
         : `The videos folder couldn't be read: ${dir}`;
-    return { videos: [], sourceDir: dir, error: detail };
+    return { videos: [], sourceDir: dir, allowedDirectories, error: detail };
   }
 
   const videoFiles = entries.filter(
@@ -276,6 +314,7 @@ export async function listVideos(directory?: string): Promise<VideosResponse> {
   return {
     videos,
     sourceDir: dir,
+    allowedDirectories,
     error: videos.length === 0 ? `No video files found in ${dir}` : null,
   };
 }
